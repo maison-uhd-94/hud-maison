@@ -219,7 +219,7 @@ final class HudView extends View {
                 right(c, "°C dans l'eau", 300, 114, 16, PALE);
                 row(c, "pH", d.show(HudData.PH), 0, 50);
                 row(c, "Redox", d.show(HudData.REDOX, "mV"), 0, 72);
-                row(c, "Filtration", d.has(HudData.FILTER_ON) ? d.hour(HudData.FILTER_ON) + " à " + d.hour(HudData.FILTER_OFF) : "–", 0, 94);
+                row(c, "Filtration", "marche".equals(d.raw(HudData.FILTER_ON)) ? "jusqu'à " + d.hour(HudData.FILTER_OFF) : d.has(HudData.FILTER_ON) ? d.hour(HudData.FILTER_ON) + " à " + d.hour(HudData.FILTER_OFF) : "–", 0, 94);
                 for (int j = 0; j < 3; j++) {
                     float[] wave = new float[102];
                     for (int i = 0; i <= 50; i++) { wave[i * 2] = i * 6; wave[i * 2 + 1] = 142 + j * 8 + (float) Math.sin(i * .23 + j * 2) * 4; }
