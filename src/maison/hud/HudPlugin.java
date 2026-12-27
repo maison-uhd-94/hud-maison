@@ -50,7 +50,7 @@ public final class HudPlugin implements KioskPlugin {
         host = next;
         final int current = ++generation;
         entity = entityOf(settings);
-        state.fonts(path("fonts/ChakraPetch-Light.ttf"), path("fonts/ChakraPetch-Medium.ttf"), path("fonts/ChakraPetch-SemiBold.ttf"));
+        state.fonts(path("fonts/ChakraPetch-Light.ttf"), path("fonts/ChakraPetch-Medium.ttf"), path("fonts/ChakraPetch-SemiBold.ttf"), path("fonts/ShareTechMono-Regular.ttf"));
         host.subscribe("voice.skin");
         read("getVoiceState", new Reader() { @Override public void on(Map<?, ?> data) {
             if (current != generation) return;

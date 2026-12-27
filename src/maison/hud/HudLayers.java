@@ -88,7 +88,7 @@ final class HudLayers {
         paint.setShader(null);
         paint.setColor(0x1A78C8E6);
         for (float x = 20; x < w; x += 24) for (float y = 20; y < h; y += 24) c.drawRect(x, y, x + 1, y + 1, paint);
-        plate(c, h, polygon(cx - 240, -2, cx + 240, -2, cx + 218, 20, cx + 80, 20, cx + 68, 32, cx - 68, 32, cx - 80, 20, cx - 218, 20));
+        plate(c, h, polygon(cx - 296, -2, cx + 296, -2, cx + 270, 28, cx + 88, 28, cx + 74, 42, cx - 74, 42, cx - 88, 28, cx - 270, 28));
         for (int side = 0; side < 2; side++) {
             float o = side == 0 ? 0 : w, d = side == 0 ? 1 : -1;
             plate(c, h, polygon(o - 2 * d, h - 28, o + 210 * d, h - 28, o + 236 * d, h + 2, o - 2 * d, h + 2));

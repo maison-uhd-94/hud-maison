@@ -3,7 +3,7 @@
 Un habillage vocal pour [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite), pensé pour une tablette murale en paysage.
 
 - Un réacteur lumineux qui suit la voix : bleu à l'écoute, orange pendant la réflexion, bleu clair pendant la réponse.
-- La question et la réponse en sous-titres.
+- La question et la réponse s'écrivent façon code, dans un petit terminal.
 - Six relevés de la maison autour. Celui dont parle la réponse s'illumine.
 
 ## Installation
@@ -18,4 +18,4 @@ Pour revenir en arrière, choisir un autre habillage au même endroit.
 Le module lit un seul capteur Home Assistant (`sensor.jarvis_ecran` par défaut), dont l'état contient 25 champs séparés par `|`. Il ne modifie rien dans Home Assistant, n'ouvre aucune connexion et n'enregistre rien.
 
 ## Licences
-Code et SDK : Apache-2.0. Police Chakra Petch : SIL Open Font License, voir `assets/fonts/OFL.txt`.
+Code et SDK : Apache-2.0. Polices Chakra Petch et Share Tech Mono : SIL Open Font License, voir `assets/fonts/`.

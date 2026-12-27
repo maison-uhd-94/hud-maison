@@ -17,9 +17,9 @@ final class HudState {
     volatile int dataVersion;
     /** Relevés dont parle l'échange : un bit par bloc. */
     volatile int topics;
-    volatile String light, medium, bold;
+    volatile String light, medium, bold, mono;
 
-    void fonts(String light, String medium, String bold) { this.light = light; this.medium = medium; this.bold = bold; }
+    void fonts(String light, String medium, String bold, String mono) { this.light = light; this.medium = medium; this.bold = bold; this.mono = mono; }
 
     void data(HudData next) { data = next; dataVersion++; }
 

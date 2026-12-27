@@ -39,7 +39,7 @@ final class HudView extends View {
     private final Path path = new Path();
     private final RectF box = new RectF();
     private final PorterDuffXfermode add = new PorterDuffXfermode(PorterDuff.Mode.ADD);
-    private final Typeface light, medium, bold;
+    private final Typeface light, medium, bold, mono;
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm", Locale.FRENCH), day = new SimpleDateFormat("EEEE d MMMM", Locale.FRENCH);
     private final float density;
 
@@ -59,6 +59,15 @@ final class HudView extends View {
     private final List<String> lines = new ArrayList<String>();
     private PorterDuffColorFilter tint;
 
+    /** Trois couleurs par phase : écoute, réflexion, réponse. */
+    private static final int[][] PALETTE = {{0xFF35CDFF, 0xFF2F6BFF, 0xFF2FFFC4}, {0xFFFFA838, 0xFFFF4A3D, 0xFFFFE27A}, {0xFF78E8FF, 0xFFA45CFF, 0xFFFF5CC8}};
+    private static final int DOTS = 240;
+    private final float[] dots = new float[DOTS * 3], mix = {53, 205, 255, 47, 107, 255, 47, 255, 196};
+    private final float[][] cloud = new float[4][DOTS * 2];
+    private final int[] cloudCount = new int[4];
+    private final int[] tones = new int[3];
+    private float turn;
+
     HudView(Context context, HudState state, boolean docked) {
         super(context);
         this.state = state;
@@ -67,6 +76,14 @@ final class HudView extends View {
         light = font(state.light, Typeface.DEFAULT);
         medium = font(state.medium, Typeface.DEFAULT);
         bold = font(state.bold, Typeface.DEFAULT_BOLD);
+        mono = font(state.mono, Typeface.MONOSPACE);
+        for (int i = 0; i < DOTS; i++) {
+            // Points répartis régulièrement sur une sphère.
+            double y = 1 - 2 * (i + .5) / DOTS, a = i * 2.399963;
+            dots[i * 3] = (float) (Math.cos(a) * Math.sqrt(1 - y * y));
+            dots[i * 3 + 1] = (float) y;
+            dots[i * 3 + 2] = (float) (Math.sin(a) * Math.sqrt(1 - y * y));
+        }
     }
 
     private static Typeface font(String file, Typeface other) {
@@ -219,7 +236,7 @@ final class HudView extends View {
                 right(c, "°C dans l'eau", 300, 114, 16, PALE);
                 row(c, "pH", d.show(HudData.PH), 0, 50);
                 row(c, "Redox", d.show(HudData.REDOX, "mV"), 0, 72);
-                row(c, "Filtration", "marche".equals(d.raw(HudData.FILTER_ON)) ? "jusqu'à " + d.hour(HudData.FILTER_OFF) : d.has(HudData.FILTER_ON) ? d.hour(HudData.FILTER_ON) + " à " + d.hour(HudData.FILTER_OFF) : "–", 0, 94);
+                row(c, "Filtration", "marche".equals(d.raw(HudData.FILTER_ON)) ? "arrêt " + d.hour(HudData.FILTER_OFF) : d.has(HudData.FILTER_ON) ? d.hour(HudData.FILTER_ON) + " à " + d.hour(HudData.FILTER_OFF) : "–", 0, 94);
                 for (int j = 0; j < 3; j++) {
                     float[] wave = new float[102];
                     for (int i = 0; i <= 50; i++) { wave[i * 2] = i * 6; wave[i * 2 + 1] = 142 + j * 8 + (float) Math.sin(i * .23 + j * 2) * 4; }
@@ -276,6 +293,15 @@ final class HudView extends View {
         if (tint == null || color != tinted) { tint = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN); tinted = color; }
         level += ((state.reactive ? state.level : 0) - level) * Math.min(1, dt * 14);
         spin += dt * (thinking ? 109 : 12.6f + level * 52);
+        int[] palette = PALETTE[thinking ? 1 : "responding".equals(voice) ? 2 : 0];
+        for (int i = 0; i < 3; i++) {
+            mix[i * 3] += (Color.red(palette[i]) - mix[i * 3]) * k;
+            mix[i * 3 + 1] += (Color.green(palette[i]) - mix[i * 3 + 1]) * k;
+            mix[i * 3 + 2] += (Color.blue(palette[i]) - mix[i * 3 + 2]) * k;
+            tones[i] = Color.rgb(Math.round(mix[i * 3]), Math.round(mix[i * 3 + 1]), Math.round(mix[i * 3 + 2]));
+        }
+        turn += dt * (thinking ? 3.2f : .55f + level * 2.4f);
+        type(voice, dt);
         String answer = state.answer;
         if (!answer.startsWith(said) || said.isEmpty()) shown = 0;
         said = answer;
@@ -317,24 +343,216 @@ final class HudView extends View {
         for (int k = 0; k < 4; k++) if (rayCount[k] > 0) { paint.setColor(alpha(color, .4f + k * .2f)); c.drawLines(rays[k], 0, rayCount[k], paint); }
     }
 
-    private void centre(Canvas c, float cx, float cy, long now, float radius) {
+    /** Le coeur : une sphère de points qui tourne, trois ondes de couleurs qui se croisent et deux orbites. */
+    private void heart(Canvas c, float cx, float cy, long now, float radius, boolean thinking) {
+        float u = radius / 80;
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(WHITE);
-        paint.setShader(new RadialGradient(cx, cy, radius, alpha(color, .16f + level * .35f), 0xE600080C, Shader.TileMode.CLAMP));
+        paint.setShader(new RadialGradient(cx, cy, radius, alpha(tones[1], .34f + level * .3f), 0xF000060A, Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, radius, paint);
+        float beat = .5f + .5f * (float) Math.sin(now / (thinking ? 150.0 : 620.0)), spot = radius * (.34f + .06f * beat + .3f * level);
+        paint.setShader(new RadialGradient(cx, cy, spot, alpha(WHITE, .5f + .4f * level), alpha(tones[0], 0), Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, spot, paint);
         paint.setShader(null);
-        path.reset();
-        for (int i = 0; i < 120; i++) {
-            double a = i * Math.PI / 60;
-            float q = radius * (.925f + level * .0875f * (float) Math.sin(a * 9 + now / 110.0) + level * .05f * (float) Math.sin(a * 17 - now / 80.0));
-            float x = cx + (float) Math.cos(a) * q, y = cy + (float) Math.sin(a) * q;
-            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
-        }
-        path.close();
+        paint.setXfermode(add);
+
+        // ondes
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(1.6f);
-        paint.setColor(color);
-        c.drawPath(path, paint);
+        for (int w = 0; w < 3; w++) {
+            float swing = .035f + .11f * level + (thinking ? .05f : 0);
+            int petals = 3 + w * 2;
+            double drift = now / (w == 1 ? -520.0 : 430.0 + w * 130) * (thinking ? 2.4 : 1);
+            path.reset();
+            for (int i = 0; i < 96; i++) {
+                double a = i * Math.PI / 48;
+                float q = radius * (.84f - w * .045f + swing * (float) (Math.sin(a * petals + drift) * .7 + Math.sin(a * (petals + 4) - drift * 1.6) * .3));
+                float x = cx + (float) Math.cos(a) * q, y = cy + (float) Math.sin(a) * q;
+                if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+            }
+            path.close();
+            paint.setColor(alpha(tones[w], .22f));
+            paint.setStrokeWidth(5 * u);
+            c.drawPath(path, paint);
+            paint.setColor(alpha(tones[w], .95f));
+            paint.setStrokeWidth(1.5f * u);
+            c.drawPath(path, paint);
+        }
+
+        // sphère
+        float size = radius * (.5f + .07f * level), sin = (float) Math.sin(turn), cos = (float) Math.cos(turn), ts = (float) Math.sin(.45), tc = (float) Math.cos(.45);
+        for (int k = 0; k < 4; k++) cloudCount[k] = 0;
+        for (int i = 0; i < DOTS; i++) {
+            float px = dots[i * 3], py = dots[i * 3 + 1], pz = dots[i * 3 + 2];
+            float x = px * cos + pz * sin, z = pz * cos - px * sin, y = py * tc - z * ts, d = py * ts + z * tc;
+            float puff = size * (1 + (.03f + .3f * level) * (float) Math.sin(py * 7 + now / 190.0) + (thinking ? .13f * (float) Math.sin(px * 9 - now / 120.0) : 0));
+            int k = Math.min(3, (int) ((d + 1) * 2)), n = cloudCount[k];
+            cloud[k][n] = cx + x * puff;
+            cloud[k][n + 1] = cy + y * puff;
+            cloudCount[k] = n + 2;
+        }
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        for (int k = 0; k < 4; k++) {
+            paint.setColor(k == 0 ? alpha(tones[1], .5f) : k == 1 ? alpha(tones[1], .85f) : k == 2 ? alpha(tones[0], .95f) : 0xFFFFFFFF);
+            paint.setStrokeWidth((1.3f + k * .55f) * u);
+            c.drawPoints(cloud[k], 0, cloudCount[k], paint);
+        }
+
+        // orbites
+        for (int o = 0; o < 2; o++) {
+            float flat = .32f, rx = radius * .7f;
+            c.save();
+            c.translate(cx, cy);
+            c.rotate(o == 0 ? 28 + turn * 9 : -34 - turn * 7);
+            c.scale(1, flat);
+            box.set(-rx, -rx, rx, rx);
+            paint.setColor(alpha(tones[o == 0 ? 2 : 0], .55f));
+            paint.setStrokeWidth(1.4f * u);
+            c.drawArc(box, turn * (o == 0 ? 70 : -95), 250, false, paint);
+            c.restore();
+            double a = turn * (o == 0 ? 2.1 : -2.7), tilt = Math.toRadians(o == 0 ? 28 + turn * 9 : -34 - turn * 7);
+            float ex = (float) Math.cos(a) * rx, ey = (float) Math.sin(a) * rx * flat;
+            float x = cx + ex * (float) Math.cos(tilt) - ey * (float) Math.sin(tilt), y = cy + ex * (float) Math.sin(tilt) + ey * (float) Math.cos(tilt);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(alpha(tones[o == 0 ? 2 : 0], .35f));
+            c.drawCircle(x, y, 6.5f * u, paint);
+            paint.setColor(WHITE);
+            c.drawCircle(x, y, 2.6f * u, paint);
+            paint.setStyle(Paint.Style.STROKE);
+        }
+        paint.setStrokeCap(Paint.Cap.BUTT);
+        paint.setXfermode(null);
+    }
+
+    // ---- échange façon code
+
+    /** Une ligne du terminal : des morceaux de couleurs différentes. Les lettres s'écrivent une à une. */
+    private static final class Line {
+        final float size;
+        final String[] parts;
+        final int[] colors;
+        /** À partir de quelle lettre de sa phase la ligne s'écrit. Phase 0 : question, 1 : lecture, 2 : réponse. */
+        int phase, from, length;
+        Line(float size, int phase, Object... bits) {
+            this.size = size;
+            this.phase = phase;
+            parts = new String[bits.length / 2];
+            colors = new int[parts.length];
+            for (int i = 0; i < parts.length; i++) { parts[i] = (String) bits[i * 2]; colors[i] = (Integer) bits[i * 2 + 1]; length += parts[i].length(); }
+        }
+    }
+
+    private static final int DIM = 0xFF5F8796, CODE = 0xFF7FB6C9, KEY = 0xFFB48CFF, VALUE = 0xFFFFC46B, GREEN = 0xFF5CF2B0;
+    private final List<Line> code = new ArrayList<Line>(), past = new ArrayList<Line>();
+    private String codeCommand = "", codeAnswer = "";
+    private int codeVersion = -1;
+    private float codeTone, asked, looked, told, scroll;
+
+    /** Fait avancer la frappe, et garde l'échange précédent au-dessus du nouveau. */
+    private void type(String voice, float dt) {
+        String command = state.command, answer = state.answer;
+        boolean fresh = !command.equals(codeCommand) && !(codeCommand.length() > 0 && command.startsWith(codeCommand));
+        if (fresh || !answer.startsWith(codeAnswer) || state.dataVersion != codeVersion || state.textScale != codeTone || answer.length() != codeAnswer.length() || command.length() != codeCommand.length()) {
+            if (fresh) {
+                for (Line line : code) if (line.phase != 1) past.add(line);
+                while (past.size() > 10) past.remove(0);
+                asked = looked = told = 0;
+            } else if (!answer.startsWith(codeAnswer)) told = 0;
+            codeCommand = command;
+            codeAnswer = answer;
+            codeVersion = state.dataVersion;
+            codeTone = state.textScale;
+            write();
+        }
+        boolean over = "idle".equals(voice);
+        asked = over ? 1e6f : asked + dt * 62;
+        if (asked >= command.length() + 7 && !command.isEmpty()) looked = over ? 1e6f : looked + dt * 70;
+        if (!answer.isEmpty()) told = over ? 1e6f : told + dt * 20;
+    }
+
+    private void write() {
+        code.clear();
+        float t = codeTone;
+        if (!codeCommand.isEmpty()) split(17 * t, 0, "vous > ", GREEN, codeCommand, WHITE);
+        if (!codeCommand.isEmpty()) {
+            HudData d = state.data;
+            int bits = HudState.topicsOf(codeCommand);
+            if ((bits & 1) != 0) { look("voiture.autonomie", d.show(HudData.KM, "km")); look("voiture.batterie", d.show(HudData.BATTERY, "%")); }
+            if ((bits & 2) != 0) { int open = 0; for (int i = 0; i < 4; i++) if ("1".equals(d.raw(HudData.SHUTTERS + i))) open++; look("volets.ouverts", d.has(HudData.SHUTTERS) ? open + " sur 4" : "–"); }
+            if ((bits & 4) != 0) look("salon.temperature", d.show(HudData.INSIDE, "°C"));
+            if ((bits & 8) != 0) look("dehors.temperature", d.show(HudData.OUTSIDE, "°C"));
+            if ((bits & 16) != 0) look("piscine.eau", d.show(HudData.POOL, "°C"));
+            if ((bits & 32) != 0) look("alertes.actives", String.valueOf(d.alerts().length));
+            if (bits == 0) look("analyse", "en cours");
+        }
+        if (!codeAnswer.isEmpty()) split(20 * t, 2, "jarvis > ", CYAN, codeAnswer, 0xFFE9FBFF);
+        int[] at = new int[3];
+        for (Line line : code) { line.from = at[line.phase]; at[line.phase] += line.length; }
+    }
+
+    private void look(String key, String value) { code.add(new Line(14 * codeTone, 1, "  lire ", DIM, key, KEY, " = ", DIM, value, VALUE, ";", DIM)); }
+
+    private void split(float size, int phase, String who, int whoColor, String text, int textColor) {
+        paint.setTypeface(mono);
+        paint.setTextSize(size);
+        int room = Math.max(12, (int) (560 / paint.measureText("M")));
+        String row = "";
+        boolean first = true;
+        for (String word : text.split(" ")) {
+            int used = first ? who.length() : 2;
+            if (!row.isEmpty() && used + row.length() + 1 + word.length() > room) {
+                code.add(first ? new Line(size, phase, who, whoColor, row, textColor) : new Line(size, phase, "  ", textColor, row, textColor));
+                first = false;
+                row = word;
+            } else row = row.isEmpty() ? word : row + " " + word;
+        }
+        code.add(first ? new Line(size, phase, who, whoColor, row, textColor) : new Line(size, phase, "  ", textColor, row, textColor));
+    }
+
+    /** Le terminal, sous le réacteur. Les lignes montent quand la place manque. */
+    private void terminal(Canvas c, float cx, float top, float bottom, long now, String voice, float dt) {
+        float x0 = cx - 276, y = top - scroll, end = 0;
+        c.save();
+        c.clipRect(cx - 284, top - 4, cx + 292, bottom + 6);
+        for (Line line : past) { y += line.size * 1.32f; row(c, line, x0, y, top, line.length, .45f); }
+        float cursorX = x0, cursorY = y;
+        for (Line line : code) {
+            float typed = (line.phase == 0 ? asked : line.phase == 1 ? looked : told) - line.from;
+            if (typed <= 0) continue;
+            y += line.size * 1.32f;
+            cursorX = row(c, line, x0, y, top, (int) typed, 1);
+            cursorY = y;
+        }
+        boolean listening = "listening".equals(voice) && codeCommand.isEmpty();
+        if (listening || code.isEmpty()) {
+            y += 17 * 1.32f * state.textScale;
+            paint.setTypeface(mono);
+            text(c, "vous > ", x0, y, 17 * state.textScale, GREEN, Paint.Align.LEFT, mono);
+            float wide = paint.measureText("vous > ");
+            int bars = Math.round(level * 14);
+            StringBuilder meter = new StringBuilder(listening ? "micro ouvert  [" : "");
+            if (listening) { for (int i = 0; i < 14; i++) meter.append(i < bars ? '|' : '.'); meter.append(']'); }
+            text(c, meter.toString(), x0 + wide, y, 17 * state.textScale, CODE, Paint.Align.LEFT, mono);
+            cursorX = x0 + wide + paint.measureText(meter.toString());
+            cursorY = y;
+        }
+        if (now / 420 % 2 == 0 || "responding".equals(voice)) rect(c, cursorX + 4, cursorY - 13, 9, 16, color);
+        c.restore();
+        end = y + scroll - bottom;
+        scroll += (Math.max(0, end) - scroll) * Math.min(1, dt * 7);
+    }
+
+    /** Dessine une ligne jusqu'à la lettre voulue et rend la position de fin. Les lignes du haut s'estompent. */
+    private float row(Canvas c, Line line, float x, float y, float top, int typed, float strength) {
+        float fade = strength * Math.max(0, Math.min(1, (y - top) / 26));
+        paint.setTypeface(mono);
+        paint.setTextSize(line.size);
+        for (int i = 0; i < line.parts.length && typed > 0; i++) {
+            String part = line.parts[i].length() <= typed ? line.parts[i] : line.parts[i].substring(0, typed);
+            typed -= part.length();
+            if (fade > 0) text(c, part, x, y, line.size, alpha(line.colors[i], fade), Paint.Align.LEFT, mono);
+            x += paint.measureText(part);
+        }
+        return x;
     }
 
     private void wrap(String text, float size, float width) {
@@ -396,11 +614,11 @@ final class HudView extends View {
         last = now;
         String voice = state.voice;
         ease(voice, dt);
-        if (docked) docked(c, now, voice); else full(c, now, voice);
+        if (docked) docked(c, now, voice); else full(c, now, voice, dt);
         postInvalidateOnAnimation();
     }
 
-    private void full(Canvas c, long now, String voice) {
+    private void full(Canvas c, long now, String voice, float step) {
         final int width = getWidth(), height = getHeight();
         if (width < 2 || height < 2) return;
         final float s = Math.min(width / W, height / H);
@@ -467,34 +685,29 @@ final class HudView extends View {
             paint.setColor(color);
             c.drawCircle(cx, cy, 134, paint);
         }
-        centre(c, cx, cy, now, 80);
-        middle(c, time, cx, cy + 8, 42, WHITE);
-        middle(c, label(voice), cx, cy + 32, 16, color);
-        middle(c, date, cx, 17, 15, 0xFFCFEAF4);
+        heart(c, cx, cy, now, 92, thinking);
+
+        // bandeau du haut : date, heure, phase
+        middle(c, date, cx - 176, 18, 15, 0xFFCFEAF4);
+        text(c, time, cx, 31, 32, WHITE, Paint.Align.CENTER, medium);
+        String phase = label(voice);
+        middle(c, phase, cx + 182, 18, 15, color);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(alpha(color, .45f + .55f * (float) Math.abs(Math.sin(now / 420.0))));
+        c.drawCircle(cx + 182 - paint.measureText(phase) / 2 - 12, 13, 4, paint);
 
         // échange
-        float base = h - H, tone = state.textScale;
+        float base = h - H;
         path.reset();
         for (int x = -250; x <= 250; x += 5) {
-            float y = 622 + base * .9f + (float) (Math.sin(x * .09 + now / 90.0) * Math.sin(x * .031 - now / 210.0)) * level * 15 * (1 - Math.abs(x) / 250f);
+            float y = 604 + base * .7f + (float) (Math.sin(x * .09 + now / 90.0) * Math.sin(x * .031 - now / 210.0)) * level * 15 * (1 - Math.abs(x) / 250f);
             if (x == -250) path.moveTo(cx + x, y); else path.lineTo(cx + x, y);
         }
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(1.4f);
         paint.setColor(alpha(color, .7f));
         c.drawPath(path, paint);
-        String command = state.command, reply = state.answer;
-        if (reply.isEmpty()) {
-            if (command.isEmpty()) middle(c, "listening".equals(voice) ? "Je t'écoute" : thinking ? "Un instant" : "", cx, 668 + base, 25, SOFT);
-            else {
-                wrap(command, 23 * tone, 560);
-                for (int i = 0; i < lines.size() && i < 2; i++) middle(c, lines.get(i), cx, 660 + base + i * 29 * tone, 23 * tone, WHITE);
-            }
-        } else {
-            boolean longer = reply.length() > 95;
-            if (!command.isEmpty()) middle(c, shorten(command, 16, 540), cx, 648 + base, 16, 0xFF8FB0BD);
-            answer(c, reply, cx, 680 + base - (longer ? 4 : 0), (longer ? 19 : 23) * tone, 560, tone > 1.2f ? 2 : longer ? 3 : 2, Paint.Align.CENTER);
-        }
+        terminal(c, cx, 618 + base * .72f, h - 14, now, voice, step);
         c.restore();
     }
 
@@ -550,7 +763,7 @@ final class HudView extends View {
         paint.setStrokeWidth(3);
         paint.setColor(alpha(color, .8f));
         for (int i = 0; i < 3; i++) c.drawArc(box, spin * 1.4f + i * 120, 62, false, paint);
-        centre(c, cx, cy, now, 20);
+        heart(c, cx, cy, now, 21, "processing".equals(voice));
         String command = state.command, reply = state.answer;
         left(c, reply.isEmpty() || command.isEmpty() ? label(voice) : shorten(command, 14, w - 130), 110, 30, 14, SOFT);
         float size = 17 * Math.min(1.3f, state.textScale);
