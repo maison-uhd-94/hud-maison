@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "hud-maison",
   "name": "HUD Maison",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": 1,
   "minAndroidSdk": 24,
   "minAppVersion": "2026.11.14",

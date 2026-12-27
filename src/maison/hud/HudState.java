@@ -30,9 +30,24 @@ final class HudState {
         reactive = !Boolean.FALSE.equals(map.get("reactive"));
     }
 
-    void words(Map<?, ?> map) {
-        command = text(map.get("command"));
-        answer = text(map.get("answer"));
+    /** L'appli a effacé le texte, mais on garde la dernière réponse jusqu'à la prochaine écoute. */
+    private boolean emptied;
+
+    synchronized void words(Map<?, ?> map) {
+        String said = text(map.get("command")), reply = text(map.get("answer"));
+        emptied = said.isEmpty() && reply.isEmpty() && !"listening".equals(voice);
+        if (!emptied) set(said, reply);
+    }
+
+    /** Efface l'échange précédent s'il ne restait affiché que pour patienter. */
+    synchronized void flush() {
+        if (emptied) set("", "");
+        emptied = false;
+    }
+
+    private void set(String said, String reply) {
+        command = said;
+        answer = reply;
         topics = answer.isEmpty() ? 0 : topicsOf(command + " " + answer);
     }
 
@@ -61,7 +76,7 @@ final class HudState {
     }
 
     void clear() {
-        voice = "idle"; command = answer = ""; voiceHeard = false; level = 0; topics = 0;
+        voice = "idle"; command = answer = ""; voiceHeard = emptied = false; level = 0; topics = 0;
         textScale = background = 1; reactive = true; data(HudData.parse(""));
     }
 }

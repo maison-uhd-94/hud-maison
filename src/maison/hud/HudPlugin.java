@@ -2,6 +2,8 @@
 package maison.hud;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import java.util.Collections;
 import java.util.Map;
@@ -21,7 +23,22 @@ public final class HudPlugin implements KioskPlugin {
     private static final String DEFAULT_ENTITY = "sensor.jarvis_ecran";
     private static final String[] EVENTS = {"voice.overlay", "voice.state", "voice.level", "voice.text", "voice.appearance"};
 
+    /**
+     * Entre deux questions, l'appli ferme son écran vocal un court instant avant de rouvrir le micro.
+     * On attend ce délai avant de disparaître : l'habillage reste en place d'une question à l'autre.
+     */
+    private static final long HOLD_MS = 1500;
+
     private final HudState state = new HudState();
+    private final Handler later = new Handler(Looper.getMainLooper());
+    private final Runnable close = new Runnable() { @Override public void run() {
+        synchronized (HudPlugin.this) {
+            if (host == null) return;
+            overlay = "hidden";
+            state.flush();
+            update();
+        }
+    } };
     private PluginHost host;
     private int generation;
     private boolean selected, skinHeard, overlayHeard, following;
@@ -117,15 +134,23 @@ public final class HudPlugin implements KioskPlugin {
         } else if ("ks.voice.state".equals(event)) {
             state.voiceHeard = true;
             state.voice = String.valueOf(payload.get("state"));
+            if ("listening".equals(state.voice)) state.flush();
         } else if ("ks.voice.skin".equals(event)) {
             selected = Boolean.TRUE.equals(payload.get("selected"));
             skinHeard = true;
             follow();
             update();
         } else if ("ks.voice.overlay".equals(event)) {
-            overlay = String.valueOf(payload.get("overlay"));
+            String next = String.valueOf(payload.get("overlay"));
             overlayHeard = true;
-            update();
+            later.removeCallbacks(close);
+            if ("hidden".equals(next) && drawn != null) {
+                state.level = 0;
+                later.postDelayed(close, HOLD_MS);
+            } else {
+                overlay = next;
+                update();
+            }
         } else if ("ks.voice.appearance".equals(event)) {
             state.appearance(payload);
             update();
@@ -166,6 +191,7 @@ public final class HudPlugin implements KioskPlugin {
 
     @Override public synchronized void stop() {
         generation++;
+        later.removeCallbacks(close);
         host = null;
         selected = skinHeard = overlayHeard = following = false;
         overlay = "hidden";
